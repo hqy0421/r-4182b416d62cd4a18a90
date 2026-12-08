@@ -54,12 +54,13 @@ export function summarizeBatch(batch) {
     running: 0,
     ready: 0,
     failed: 0,
+    cancelled: 0,
     skipped: batch.plan.skipped.length,
   };
   let longest = null;
   for (const job of batch.jobs) {
-    counts[job.status]++;
-    if (job.finish === null) continue;
+    counts[job.status] = (counts[job.status] ?? 0) + 1;
+    if (job.finish === null || job.start === null) continue;
     const duration = job.finish - job.start;
     if (!longest || duration > longest.duration) {
       longest = { path: job.path, duration };

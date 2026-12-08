@@ -25,6 +25,17 @@ Open http://127.0.0.1:4172/ in Chromium. The server binds to loopback. Set `PORT
 
 The sample is a synthetic catalogue of a June 1932 survey. It includes 18 stations and 24 manuscript slips, with computed traverses, reduced levels, bearings, physical folio coverage and witness concordances. Deep-link to `/#/survey/transects/peg-book` to view the peg plan and its two shared dependencies. Reads and releases are held in memory for the current local session.
 
+## Volume-scoped child preloads
+
+Each catalogue volume is the top-level branch that owns a page (`/survey` and `/sources` are the two field registers; `/` is the cover volume). A child batch staged from a branch belongs to the volume that initiated it and only imports that branch's children.
+
+- Switching between pages inside the same volume (including deeper subpages such as `/survey/transects/peg-book`) leaves the running batch untouched.
+- When the reader successfully opens a page in another volume, the desk withdraws every job of the previous volume's batch that has not started: those jobs are marked `cancelled` and the queue never dispatches them. Modules already dispatched keep importing and close out normally in the loader cache, releasing their lanes as they settle.
+- The new volume can submit its own batch immediately; it is not blocked by the old batch's still-flying modules, and its jobs use the capacity freed as the old dispatched jobs finish.
+- If the cross-volume open fails, nothing is withdrawn and the original batch continues to drain.
+
+The coordination lives in `scheduling/batches.mjs` (`PreloadDesk.handleNavigation`), `scheduling/queue.mjs` (`ImportQueue.cancelPending`) and `catalog/paths.mjs` (`volumePath`); `navigation/lifecycle.mjs` reports each committed open or failure through its `onNavigate` hook, which `desk/model.mjs` wires to the preload desk. `tests/volume-preload.test.mjs` exercises the handoff with controlled imports.
+
 ## Entry points and evidence
 
 - `desk/main.mjs` starts the browser workbench, `navigation/lifecycle.mjs` opens a route and `navigation/loader.mjs` calls browser `import()` on the built URL.

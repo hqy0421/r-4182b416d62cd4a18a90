@@ -5,21 +5,36 @@ import {
   integerInput, formatTime, form, panel,
 } from './elements.mjs';
 
+function batchHeadingStatus(batch) {
+  if (batch.complete) {
+    return batch.counts.cancelled > 0 ? 'Closed with withdrawn pages' : 'Completed';
+  }
+  if (batch.cancelled) return 'Closing after leaving volume';
+  return 'Running';
+}
+
 function batchDetail(batch) {
   if (!batch) return note('No child imports staged yet.');
   const rows = batch.jobs.map(job => [
     job.title,
     job.status,
     formatBytes(job.bytes),
-    job.finish === null ? '—' : formatTime(job.finish - job.start),
-    job.error || '—',
+    job.finish === null || job.start === null ? '—' : formatTime(job.finish - job.start),
+    job.status === 'cancelled' ? (job.cancelReason || 'withdrawn before dispatch') : (job.error || '—'),
   ]);
-  const status = batch.complete ? 'Completed' : 'Running';
+  const status = batchHeadingStatus(batch);
+  const volumeNote = batch.cancelled
+    ? 'Volume ' + batch.volume + ' · batch withdrawn when the reader opened ' +
+      (batch.cancelReason.replace(/^left-volume:/, '') || 'another volume') +
+      ' · ' + batch.counts.ready + ' ready · ' + batch.counts.failed + ' failed · ' +
+      batch.counts.cancelled + ' withdrawn · ' + batch.counts.skipped + ' skipped'
+    : 'Volume ' + batch.volume + ' · Branch ' + batch.prefix + ' · ' +
+      batch.counts.ready + ' ready · ' + batch.counts.failed + ' failed · ' +
+      batch.counts.cancelled + ' withdrawn · ' + batch.counts.skipped + ' skipped';
   return panel(
     heading(status + ' batch ' + batch.id),
-    note('Branch ' + batch.prefix + ' · ' + batch.counts.ready + ' ready · ' +
-      batch.counts.failed + ' failed · ' + batch.counts.skipped + ' skipped'),
-    table(['Sheet', 'State', 'Planned', 'Import time', 'Error'], rows, 'Dispatch ledger'),
+    note(volumeNote),
+    table(['Sheet', 'State', 'Planned', 'Import time', 'Error / withdrawal'], rows, 'Dispatch ledger'),
   );
 }
 
@@ -50,9 +65,15 @@ export function stagingView(desk, run) {
     job.outcome,
   ]);
   const last = desk.preload.history.at(-1);
+  // Only a live batch for this exact branch blocks staging again. A batch left
+  // behind in another volume must not block the new volume's own batch.
+  const liveHere = desk.preload.batchForPrefix(parent.path);
+  const crossVolumeLeaving = last && last.cancelled && !last.complete &&
+    last.volume !== desk.preload.volumeOf(parent.path);
   return element('article', {},
     heading('Stage child sheets', 1),
-    note('Direct children of ' + parent.title + ' · ' + parent.path),
+    note('Direct children of ' + parent.title + ' · ' + parent.path +
+      ' · volume ' + desk.preload.volumeOf(parent.path)),
     metrics([
       { label: 'Eligible', value: plan.jobs.length },
       { label: 'Distinct new modules', value: plan.distinct.length },
@@ -62,13 +83,17 @@ export function stagingView(desk, run) {
     table(['Sheet', 'Entry', 'Local state', 'Cold closure', 'Size', 'Disposition'], rows, 'Dispatch preview'),
     button('Stage children', () => run(() => desk.submitBatch()), {
       'data-action': 'stage',
-      disabled: !!desk.preload.current || !plan.jobs.length,
+      disabled: !!liveHere || !plan.jobs.length,
     }),
+    crossVolumeLeaving
+      ? note('The previous batch for volume ' + last.volume +
+        ' is closing out its dispatched modules; its unstarted pages were withdrawn.')
+      : null,
     batchDetail(desk.preload.describe()),
     last && last.finish !== null ? dispatchView(desk, last) : null,
     ...desk.preload.history.slice(0, -1).reverse().map(batch =>
       element('details', {},
-        element('summary', { text: 'Batch ' + batch.id + ' · ' + batch.plan.prefix }),
+        element('summary', { text: 'Batch ' + batch.id + ' · ' + batch.plan.prefix + ' · volume ' + batch.volume }),
         batchDetail(desk.preload.describe(batch)),
         dispatchView(desk, batch),
       ),

@@ -8,6 +8,7 @@ export class ImportQueue {
     this.highWater = 0;
     this.closed = false;
     this.settled = null;
+    this.cancelled = false;
   }
 
   enqueue(job) {
@@ -24,9 +25,40 @@ export class ImportQueue {
     });
   }
 
+  // Withdraw every job that has not started yet. The jobs already dispatched
+  // keep running: their imports cannot be aborted and their modules stay in the
+  // loader cache, so they can still be closed out when they settle.
+  cancelPending(reason = 'superseded') {
+    const withdrawn = this.waiting.splice(0, this.waiting.length);
+    for (const job of withdrawn) {
+      job.status = 'cancelled';
+      job.cancelled = true;
+      job.withdrawn = true;
+      job.cancelReason = reason;
+    }
+    if (withdrawn.length) {
+      this.cancelled = true;
+      this.change();
+      this.pump();
+    }
+    return withdrawn;
+  }
+
+  // Alias used by callers that describe the operation as a withdrawal.
+  withdraw(reason) {
+    return this.cancelPending(reason ?? 'withdrawn');
+  }
+
+  // Generic cancellation entry point: only not-yet-started jobs are revoked;
+  // dispatched jobs settle naturally and release their lanes.
+  cancel(reason) {
+    return this.cancelPending(reason ?? 'cancelled');
+  }
+
   pump() {
     while (this.waiting.length && this.running.size < this.lanes) {
       const job = this.waiting.shift();
+      if (job.status === 'cancelled') continue;
       job.status = 'running';
       job.start = performance.now();
       this.running.add(job);

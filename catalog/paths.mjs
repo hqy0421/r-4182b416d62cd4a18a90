@@ -25,6 +25,18 @@ export function parentPath(path) {
   return '/' + segments.join('/');
 }
 
+// A catalogue volume (分册) is the top-level branch that owns a page:
+// '/survey/levels' and '/survey/transects/peg-book' both belong to '/survey',
+// while the cover '/' is its own root volume.
+export function volumePath(path) {
+  const segments = pathSegments(path);
+  return segments.length === 0 ? '/' : '/' + segments[0];
+}
+
+export function sameVolume(a, b) {
+  return volumePath(a) === volumePath(b);
+}
+
 export function containsPath(prefix, candidate) {
   const root = routePath(prefix);
   const path = routePath(candidate);

@@ -65,6 +65,10 @@ export class ReadingDesk {
       specimen: this.specimen,
       journal: this.journal,
       changed: () => this.refresh(),
+      onNavigate: (path, outcome) => {
+        // Preload is created just below; the callback only fires after start().
+        this.preload?.handleNavigation(path, outcome);
+      },
     });
     this.preload = new PreloadDesk(this.manifest, this.loader, () => this.refresh());
     this.selection = new ReleaseSelection(this.manifest.tree);
